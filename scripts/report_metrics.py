@@ -82,6 +82,11 @@ PER_LEAD_METRICS = [
 ]
 TABLE_LEADS = [1, 6, 12, 24, 36, 48]
 
+# Manual follow-up variants (not produced by AlphaEvolve) -> programs to compare against in the appendix.
+MANUAL_VARIANTS = {
+    "prog-porcelain-bonobo-biasloss": ["seed", "prog-porcelain-bonobo", "prog-nano-panther"],
+}
+
 
 def metrics_grid_plot(groups, col, path):
   """2x2 small multiples: MAE, bias, NSE, KGE vs lead time (mean line, band = seed range)."""
@@ -181,10 +186,22 @@ def main():
   ap = argparse.ArgumentParser()
   ap.add_argument("--input", default=str(REPO / "results" / "final_results.json"))
   args = ap.parse_args()
-  groups = group(json.loads(Path(args.input).read_text()))
-  col = colours(list(groups))
+  all_groups = group(json.loads(Path(args.input).read_text()))
+  # Manual (non-AlphaEvolve) variants are kept out of the main figures/tables and reported in
+  # an appendix. They get the next palette slots so every program keeps one colour everywhere.
+  groups = {k: v for k, v in all_groups.items() if k not in MANUAL_VARIANTS}
+  manual = [k for k in all_groups if k in MANUAL_VARIANTS]
+  col = colours(list(groups) + manual)
   fig_dir = REPO / "results" / "figures"
   fig_dir.mkdir(parents=True, exist_ok=True)
+  for variant, compare in MANUAL_VARIANTS.items():
+    if variant not in all_groups:
+      continue
+    sub = {k: all_groups[k] for k in compare + [variant] if k in all_groups}
+    metrics_grid_plot(sub, col, fig_dir / f"appendix_{variant}_metrics_per_lead.png")
+    regime_plot(sub, col, fig_dir / f"appendix_{variant}_bias_by_regime.png")
+    (REPO / "results" / f"appendix_{variant}_per_lead_table.md").write_text(
+        per_lead_tables(sub), encoding="utf-8")
   per_lead_plot(groups, col, "mae", "MAE [m³/s]",
                 "MAE per lead time, test 2019–2021 (band = range over 3 seeds)",
                 fig_dir / "test_mae_per_lead.png", persistence=False)

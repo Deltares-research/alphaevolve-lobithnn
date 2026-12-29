@@ -192,9 +192,10 @@ matches MAE, and the gap widens with lead time (0.9921 seed vs 0.9935 best at 48
 ## Recommendation
 
 - **Adopt `prog-porcelain-bonobo` as the new baseline.** It is the most accurate, cheapest to train and
-  most stable across seeds.
+  most stable across seeds. Appendix B adds a bias term to its loss by hand. That roughly halves the bias
+  with no clear change in MAE, so it is the preferred variant when bias matters.
 - **For flood-critical use,** compare its high-flow under-prediction against `prog-nano-panther`, which is
-  slightly less accurate but has the lowest bias. Consider adding a bias term to the MLP's loss.
+  slightly less accurate but has the flattest bias over lead time (see also Appendix B).
 - **Next experiment:** evolve from `prog-porcelain-bonobo`, and score the average over 2–3 seeds (or a
   longer selection period) to reduce selection noise. That is affordable now that a candidate trains in
   about 1 minute.
@@ -212,3 +213,194 @@ matches MAE, and the gap widens with lead time (0.9921 seed vs 0.9935 best at 48
 - Commands:
   - `uv run python scripts/final_retrain.py --programs "results/programs/final/*.py" --seeds 2255,1,2`
   - `uv run python scripts/report_metrics.py`
+
+## Appendix A: How the two best evolved models work
+
+Source code: [prog-nano-panther.py](programs/run2/prog-nano-panther.py) and
+[prog-porcelain-bonobo.py](programs/run2/prog-porcelain-bonobo.py).
+
+### A.1 What both share: forecast the change, not the level
+
+The input is the same as the seed's: `x` with shape (batch, 240, 7), the last 240 hours of six upstream
+water levels plus Lobith discharge (feature 6), all standardised. The output is the standardised Lobith
+discharge for the next 48 hours.
+
+The key change from the seed is the output:
+
+```
+seed:    q̂(t+1…t+48) = network(x)
+evolved: q̂(t+1…t+48) = q_last + network(features)   # q_last = x[:, -1, 6], the discharge observed now
+```
+
+- **Why it helps.** Hourly discharge at Lobith changes slowly. The seed's LSTM has to rebuild the current
+  level (around 2000 m³/s) from the 240-hour sequence, and small errors there appear at every lead time.
+  The evolved models start from the observed value and only predict the 48-hour change, a much smaller and
+  better-behaved quantity.
+- **Why the addition is valid.** The target and the input's Lobith column are standardised with the same
+  scaler, so adding them in standardised units is consistent.
+- **Inputs relative to now.** Both models also express the inputs relative to the current state:
+  `x − x[:, -1]` means "how much higher or lower was each gauge k hours ago than it is now". This directly
+  encodes rising and falling limbs: if Kaub or Koblenz has risen sharply in the last day, a wave is on its
+  way to Lobith.
+
+### A.2 prog-porcelain-bonobo: a small MLP on a two-resolution snapshot
+
+No recurrence. The model builds a fixed feature vector and passes it through a small fully connected
+network.
+
+```
+last   = x[:, -1, :]                         # current values of all 7 series            →   7
+diff   = x − last                            # whole 240 h window relative to now
+recent = diff[:, -48:, :]                    # last 48 h at hourly resolution (48 × 7)   → 336
+coarse = diff averaged in 6-hour blocks      # all 240 h at 6-h resolution (40 × 7)      → 280
+feats  = [last, recent, coarse]                                                          → 623
+
+Δ = Linear(623→256) → GELU → Dropout 0.1 → Linear(256→256) → GELU → Dropout 0.1 → Linear(256→48)
+q̂ = q_last + Δ
+```
+
+- **Two time resolutions.** The last two days, where the incoming wave sits, are kept hourly. The older 8
+  days are compressed to 6-hour averages, which capture the slower background state of the basin.
+- **The current absolute levels (`last`) are included.** The network can then learn level-dependent
+  behaviour: flood waves travel and attenuate differently at high and low water.
+- **The output layer is zero-initialised.** At the start of training Δ = 0, so the model begins as exactly
+  persistence and only learns corrections. That gives very stable training.
+- **Training.** Loss: plain MAE (the seed used MSE). Optimiser: AdamW (lr 1e-3, weight decay 1e-3).
+  The learning rate is halved after 4 epochs without improvement in validation MAE.
+- **Size.** 237,872 parameters (fewer than the seed's 283,696). About 1.3 s per epoch, about 1 minute per
+  full training.
+
+### A.3 prog-nano-panther: a GRU on engineered lag differences
+
+A recurrent model, but fed hand-crafted, hydrologically meaningful features.
+
+```
+features per hour (7 × 7 = 49 channels):
+  x                          absolute values
+  x − x_now                  relative to now
+  x(t) − x(t−k), k = 1, 3, 6, 12, 24 h    rates of change at 5 time scales
+
+GRU (2 layers, 256 units, dropout 0.25) over the LAST 96 h only
+
+summary vector (1,872):
+  final hidden state of both GRU layers                         2 × 256
+  top-layer GRU output at about 6, 12, 24 and 48 h before now   4 × 256
+  last 24 h of (x − x_now) and the 1-h differences, flattened   24 × 7 × 2
+
+Δ = LayerNorm → Dropout 0.25 → Linear(1872→256) → GELU → Dropout 0.25 → Linear(256→48)
+q̂ = q_last + Δ
+```
+
+- **Multi-scale rates of change.** The 1–24 h difference channels give the GRU the rise and fall rates
+  directly, so it does not have to compute them itself.
+- **Only the last 96 h go into the GRU.** That is shorter and faster than 240 h. The 24-hour differences
+  still carry information from up to about 120 h back.
+- **"Memory snapshots".** Taking the GRU's state from about 6, 12, 24 and 48 h ago, not only the final
+  state, lets the head compare the system's state then and now. Roughly, it can line up "what Kaub did
+  24 h ago" with "what Lobith will do in 24 h".
+- **Loss with a bias term:** `loss = MAE + 0.1 × mean over lead times of |mean error over the batch|`.
+  The second term penalises systematic over- or under-prediction at each lead time. This explains why its
+  bias stays within ±2.5 m³/s across all 48 hours, the flattest of all the evolved models.
+- **Training.** AdamW (lr 1e-3, weight decay 1e-3) with ReduceLROnPlateau (halving after 3 epochs, minimum
+  1e-5), and heavier dropout (0.25).
+- **Size.** 1,126,096 parameters. About 21 s per epoch, about 9 minutes per full training.
+
+### A.4 Comparison
+
+| | prog-porcelain-bonobo | prog-nano-panther |
+|---|---|---|
+| Encoder | none: fixed two-resolution snapshot + MLP | 2-layer GRU over 96 h of lag-difference features |
+| History used | full 240 h (hourly for the last 48 h, 6-hourly before that) | 96 h directly, about 120 h through the lags |
+| Loss | MAE | MAE + 0.1 × per-lead bias penalty |
+| Params / training time | 0.24M / about 1 min | 1.13M / about 9 min |
+| Test MAE (2019–2021) | **21.08 ± 0.15** | 21.39 ± 0.13 |
+| Bias at 48 h | −8.3 m³/s | **−2.4 m³/s** |
+| Overfitting | none visible | overfits after about epoch 11; early stopping restores the best epoch |
+
+**Interpretation.**
+- **Persistence anchoring and relative inputs do most of the work.** With those in place, a simple MLP is
+  enough. The extra capacity of the GRU mainly adds overfitting risk, and its slightly worse test MAE
+  reflects that.
+- **`prog-nano-panther`'s advantage is its explicit bias term**, not its architecture.
+- **A natural next step** is therefore to give `prog-porcelain-bonobo` the same bias term in its loss.
+
+## Appendix B: Manual follow-up, prog-porcelain-bonobo with a bias-penalty loss
+
+> **This variant was made by hand, not by AlphaEvolve.** It tests the next step suggested in Appendix A.
+> It was designed *after* the test results above were seen. Its test score is therefore not a fully
+> independent held-out estimate, so it was also checked on the 2016–2018 selection period (B.4).
+
+### B.1 Change
+
+Identical to `prog-porcelain-bonobo` (same architecture, features, optimiser and training settings) except
+for the loss. It uses the bias term from `prog-nano-panther`:
+
+```python
+def loss_fn(pred, target):
+  mae = torch.mean(torch.abs(pred - target))
+  bias_penalty = torch.mean(torch.abs(torch.mean(pred - target, dim=0)))  # |mean error| per lead time, averaged
+  return mae + 0.1 * bias_penalty
+```
+
+Program: [programs/final/prog-porcelain-bonobo-biasloss.py](programs/final/prog-porcelain-bonobo-biasloss.py).
+It was trained with exactly the final-evaluation protocol: train 1997–2015 on all hourly windows,
+early-stop on 2016–2018, score once on 2019–2021, seeds 2255, 1 and 2.
+All 3 runs stopped through early stopping (best epochs 35–40), with no overfit or undertrained flag.
+Training takes about 1 minute, as for the original.
+
+### B.2 Test results (2019–2021)
+
+| Program | Test MAE (mean ± sd) | Mean bias | Mean \|bias\| | Bias at 48 h | Bias low / mid / high flow | Mean KGE | KGE at 48 h |
+|---|---|---|---|---|---|---|---|
+| seed | 24.19 ± 0.34 | +3.02 | 3.32 | +9.28 | +1.2 / +2.8 / +5.1 | 0.9917 | 0.9925 |
+| prog-porcelain-bonobo | 21.08 ± 0.15 | −2.66 | 2.66 | −8.32 | +1.2 / −6.1 / −3.1 | 0.9974 | 0.9916 |
+| **prog-porcelain-bonobo-biasloss** | **21.01 ± 0.04** | −1.36 | **1.43** | −4.50 | +1.6 / −4.6 / **−1.1** | **0.9979** | 0.9927 |
+| prog-nano-panther | 21.39 ± 0.13 | **−1.03** | 1.62 | **−2.41** | −0.2 / −1.4 / −1.5 | 0.9972 | **0.9937** |
+
+![Variant: metrics per lead time](figures/appendix_prog-porcelain-bonobo-biasloss_metrics_per_lead.png)
+
+![Variant: bias by flow regime](figures/appendix_prog-porcelain-bonobo-biasloss_bias_by_regime.png)
+
+### B.3 Per lead time (test, mean over 3 seeds)
+
+| Lead time | 1 h | 6 h | 12 h | 24 h | 36 h | 48 h |
+|---|---|---|---|---|---|---|
+| MAE, original | 8.68 | 10.66 | 12.90 | 18.75 | 27.48 | 41.40 |
+| MAE, **biasloss** | **8.61** | **10.59** | **12.84** | **18.67** | **27.40** | **41.22** |
+| Bias, original | −0.36 | −0.54 | −0.75 | −1.63 | −4.16 | −8.32 |
+| Bias, **biasloss** | −0.16 | −0.38 | −0.43 | −0.63 | −2.16 | −4.50 |
+| NSE, original | 0.9999 | 0.9998 | 0.9997 | 0.9992 | 0.9976 | 0.9935 |
+| NSE, **biasloss** | 0.9999 | 0.9998 | 0.9997 | 0.9992 | 0.9976 | 0.9936 |
+| KGE, original | 0.9995 | 0.9994 | 0.9990 | 0.9977 | 0.9975 | 0.9916 |
+| KGE, **biasloss** | 0.9996 | 0.9994 | 0.9990 | 0.9983 | 0.9979 | 0.9927 |
+
+All values, including the seed and `prog-nano-panther`, are in
+[appendix_prog-porcelain-bonobo-biasloss_per_lead_table.md](appendix_prog-porcelain-bonobo-biasloss_per_lead_table.md).
+
+### B.4 Check on the selection period (2016–2018)
+
+The protocol is the same as during evolution (train 1997–2012 at stride 3, early stopping on 2013–2015),
+with 3 seeds each. Raw results: [appendix_biasloss_selection_check.json](appendix_biasloss_selection_check.json).
+
+| Program | Selection MAE (mean ± sd) | Mean bias | Mean \|bias\| | Bias at 48 h | Mean KGE |
+|---|---|---|---|---|---|
+| prog-porcelain-bonobo | **21.69 ± 0.24** | −1.87 | 2.18 | −6.73 | 0.9970 |
+| prog-porcelain-bonobo-biasloss | 22.04 ± 0.24 | **−0.54** | **0.63** | **−2.69** | **0.9977** |
+
+### B.5 Conclusion
+
+- **The bias term reliably reduces bias.** It does so on both independent periods:
+  - mean |bias| falls by a factor of 1.9 on test and 3.5 on selection;
+  - the 48 h under-prediction is roughly halved (−8.3 → −4.5 m³/s on test, −6.7 → −2.7 on selection);
+  - high-flow bias on test improves from −3.1 to −1.1 m³/s;
+  - KGE improves on both periods. At 48 h on test it is now above the seed's (0.9927 vs 0.9925).
+- **The effect on MAE is small and not consistent in sign:** −0.07 m³/s on test, +0.35 m³/s on selection.
+  Treat the MAE as unchanged, within about ±0.4 m³/s.
+- **The variant trains more reproducibly on test:** seed spread ±0.04 vs ±0.15 m³/s.
+- **Compared with `prog-nano-panther`.** The variant matches or beats its mean |bias| at about 1/9 of the
+  training time, but `prog-nano-panther` still has the flattest bias at long lead times (−2.4 m³/s at 48 h)
+  and the best 48 h KGE. The variant also still under-predicts mid flows (−4.6 m³/s).
+- **Recommendation.** If low bias matters as much as MAE, use `prog-porcelain-bonobo-biasloss` as the
+  operational baseline. Only the weight 0.1 was tested. A larger weight (0.2–0.3), or a bias term per
+  flow regime, may reduce the remaining long-lead and mid-flow under-prediction. That should be tuned on
+  the selection period, not the test period.
