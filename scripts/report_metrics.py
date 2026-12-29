@@ -86,6 +86,7 @@ def regime_plot(groups, col, path):
       ax.annotate(f"{v:+.1f}", (v, yi), xytext=(4 if v >= 0 else -4, 0), textcoords="offset points",
                   ha="left" if v >= 0 else "right", va="center", fontsize=9, color=TEXT)
     ax.set_title(f"{rg} flow", loc="left", color=TEXT)
+    ax.margins(x=0.35)
     ax.set_yticks(y, names)
     ax.invert_yaxis()
     ax.grid(axis="y", visible=False)
@@ -125,8 +126,9 @@ def main():
   col = colours(list(groups))
   fig_dir = REPO / "results" / "figures"
   fig_dir.mkdir(parents=True, exist_ok=True)
-  per_lead_plot(groups, col, "mae", "MAE [m³/s]", "MAE per lead time, test 2019–2021 (band = seed range)",
-                fig_dir / "test_mae_per_lead.png")
+  per_lead_plot(groups, col, "mae", "MAE [m³/s]",
+                "MAE per lead time, test 2019–2021 (band = range over 3 seeds)",
+                fig_dir / "test_mae_per_lead.png", persistence=False)
   per_lead_plot(groups, col, "bias", "bias [m³/s]  (sim − obs)", "Bias per lead time, test 2019–2021",
                 fig_dir / "test_bias_per_lead.png", zero_line=True, persistence=False)
   regime_plot(groups, col, fig_dir / "test_bias_by_regime.png")
