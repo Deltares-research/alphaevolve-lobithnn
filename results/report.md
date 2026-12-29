@@ -14,6 +14,12 @@
   1 minute, versus 16 minutes for the seed.
 - **Bias stays small.** All evolved models have mean |bias| ≤ 5.5 m³/s (the seed has 3.3). The two best are
   at 1.6–2.7 m³/s.
+- **Per lead time** (1–48 h), the evolved models have lower MAE at every lead time and equal or higher NSE (to 4 decimals).
+  - KGE is higher up to 36 h. At 48 h, `prog-nano-panther` and `prog-smart-platypus` stay above the seed,
+    while `prog-porcelain-bonobo` and `prog-magenta-sloth` drop just below it. Both under-predict at 48 h;
+    `prog-porcelain-bonobo` is also slightly under-dispersed.
+  - Bias drifts with lead time for all models: the seed reaches +9 m³/s at 48 h, `prog-porcelain-bonobo`
+    −8 m³/s and `prog-nano-panther` only −2.4 m³/s.
 - **The key ideas.** The evolved models predict the *change* from the last observed discharge rather than
   the level. They describe the upstream gauges as differences relative to now at several time scales.
   And they train with an MAE loss instead of MSE.
@@ -46,16 +52,87 @@ This replaces an earlier tryout that trained on 256 windows for 3 epochs on CPU 
 
 Persistence (the last observed value held constant) has a test MAE of 94.0 m³/s. All models are 74–78% better than persistence.
 
-![MAE per lead time](figures/test_mae_per_lead.png)
+## Verification metrics per lead time
 
-The evolved models are better at every lead time, and most of all at long lead times.
-- At **1 h**: 10.6 → 8.7 m³/s.
-- At **24 h**: 21.4 → 18.7 m³/s.
-- At **48 h**: 47.8 → 41.4 m³/s.
+The averages above hide how skill changes over the 48-hour horizon. The figure shows all four metrics
+for each lead time (line = mean over 3 seeds, band = range over the seeds). The tables give the values at
+selected lead times.
 
-## Bias
+![MAE, bias, NSE and KGE per lead time](figures/test_metrics_per_lead.png)
 
-![Bias per lead time](figures/test_bias_per_lead.png)
+**MAE** [m³/s] (mean ± sd over 3 seeds)
+
+| program | 1 h | 6 h | 12 h | 24 h | 36 h | 48 h |
+|---|---|---|---|---|---|---|
+| seed | 10.57 ± 0.25 | 12.10 ± 0.09 | 15.20 ± 0.47 | 21.44 ± 0.59 | 31.11 ± 0.43 | 47.84 ± 1.48 |
+| prog-porcelain-bonobo | **8.68** ± 0.08 | **10.66** ± 0.12 | **12.90** ± 0.11 | **18.75** ± 0.14 | **27.48** ± 0.21 | **41.40** ± 0.36 |
+| prog-nano-panther | 8.96 ± 0.04 | 10.83 ± 0.06 | 13.05 ± 0.24 | 18.82 ± 0.42 | 27.75 ± 0.26 | 42.80 ± 0.41 |
+| prog-smart-platypus | 9.02 ± 0.39 | 10.83 ± 0.10 | 13.05 ± 0.14 | 19.19 ± 0.61 | 28.80 ± 1.10 | 43.75 ± 0.98 |
+| prog-magenta-sloth | 9.30 ± 0.30 | 11.20 ± 0.28 | 13.69 ± 0.51 | 19.76 ± 0.40 | 28.63 ± 0.36 | 42.77 ± 0.58 |
+
+**Bias (sim − obs)** [m³/s]
+
+| program | 1 h | 6 h | 12 h | 24 h | 36 h | 48 h |
+|---|---|---|---|---|---|---|
+| seed | +1.99 | +0.64 | −0.48 | +1.14 | +5.46 | +9.28 |
+| prog-porcelain-bonobo | −0.36 | −0.54 | −0.75 | −1.63 | −4.16 | −8.32 |
+| prog-nano-panther | −1.24 | **−0.02** | +0.78 | −1.33 | **−1.43** | **−2.41** |
+| prog-smart-platypus | +0.58 | +0.05 | −0.23 | −3.04 | −6.52 | −9.03 |
+| prog-magenta-sloth | −1.24 | −1.09 | −2.67 | −4.80 | −7.66 | −12.30 |
+
+**NSE** [–]
+
+| program | 1 h | 6 h | 12 h | 24 h | 36 h | 48 h |
+|---|---|---|---|---|---|---|
+| seed | 0.9998 | 0.9997 | 0.9996 | 0.9988 | 0.9970 | 0.9921 |
+| prog-porcelain-bonobo | 0.9999 | 0.9998 | 0.9997 | **0.9992** | **0.9976** | **0.9935** |
+| prog-nano-panther | 0.9999 | 0.9998 | 0.9997 | 0.9991 | 0.9975 | 0.9931 |
+| prog-smart-platypus | 0.9999 | 0.9998 | 0.9997 | 0.9991 | 0.9974 | 0.9930 |
+| prog-magenta-sloth | 0.9999 | 0.9998 | 0.9996 | 0.9990 | 0.9973 | 0.9928 |
+
+**KGE** [–]
+
+| program | 1 h | 6 h | 12 h | 24 h | 36 h | 48 h |
+|---|---|---|---|---|---|---|
+| seed | 0.9968 | 0.9978 | 0.9931 | 0.9884 | 0.9897 | 0.9925 |
+| prog-porcelain-bonobo | **0.9995** | **0.9994** | **0.9990** | **0.9977** | **0.9975** | 0.9916 |
+| prog-nano-panther | 0.9989 | 0.9982 | 0.9979 | 0.9970 | 0.9967 | **0.9937** |
+| prog-smart-platypus | 0.9993 | 0.9988 | 0.9981 | 0.9964 | 0.9950 | 0.9933 |
+| prog-magenta-sloth | 0.9993 | 0.9991 | 0.9983 | 0.9969 | 0.9947 | 0.9891 |
+
+Per-lead plots for each metric are in `figures/test_{mae,bias,nse,kge}_per_lead.png`; the tables are also
+in [per_lead_table.md](per_lead_table.md).
+
+**MAE.** The evolved models are better at **every** lead time.
+- The absolute gain grows with lead time: −1.9 m³/s at 1 h, −2.7 at 24 h and −6.4 at 48 h (best model vs seed).
+- The relative gain is fairly even, at 12–18%.
+- The seed-to-seed spread of the evolved models is mostly much smaller than the seed's (for example ±0.36
+  vs ±1.48 m³/s at 48 h).
+
+**Bias.**
+- The seed starts slightly high (+2 m³/s at 1 h), is near zero up to 24 h, then over-predicts more and
+  more (+9 m³/s at 48 h).
+- The evolved models are near zero up to about 12 h and then drift to under-prediction.
+- `prog-nano-panther` stays within ±2.5 m³/s across the whole horizon. Its loss contains an explicit bias term.
+- `prog-porcelain-bonobo` reaches −8 m³/s at 48 h, and `prog-magenta-sloth` −12 m³/s.
+
+**NSE.** NSE falls from about 0.9998 at 1 h to about 0.993 at 48 h for all models. Values are very
+close to 1 because hourly Rhine discharge has a large variance relative to the error. The ranking
+matches MAE, and the gap widens with lead time (0.9921 seed vs 0.9935 best at 48 h).
+
+**KGE.** KGE combines correlation r, the variability ratio α = σ_sim/σ_obs, and the bias ratio β =
+μ_sim/μ_obs. Decomposing it with the saved predictions explains the curves:
+- **Seed.** KGE dips to 0.988 around 24 h. The cause is **variability (α)**, not correlation: its forecasts
+  exaggerate the hydrograph's swings by 0.7–1.2% at 12–36 h. By 48 h α returns to about 1, so KGE recovers
+  even though r and bias get worse.
+- **The two best evolved models.** `prog-porcelain-bonobo` and `prog-nano-panther` keep α within ±0.25% up
+  to 36 h. All evolved models keep KGE at about 0.995 or higher up to 36 h.
+- **At 48 h.** `prog-porcelain-bonobo` becomes slightly *under*-dispersed (α −0.65%) and under-predicts
+  (β −0.4%). Its KGE (0.9916) therefore drops just below the seed's (0.9925), despite clearly better MAE
+  and NSE.
+- **`prog-nano-panther`** keeps α near 1 at every lead time and has the best KGE at 48 h (0.9937).
+
+## Bias by flow regime
 
 ![Bias by flow regime](figures/test_bias_by_regime.png)
 
