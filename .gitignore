@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- alphaevolve-lobithnn ---
+data/*.csv
+mlflow.db
+mlruns/
+mlartifacts/
+runs/
+*.pt
+.evolve_cache/
+*-dashboard.md

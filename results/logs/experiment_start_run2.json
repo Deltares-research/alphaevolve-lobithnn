@@ -1,0 +1,12 @@
+Creating initial program…
+{
+  "name": "projects/979295173421/locations/global/collections/default_collection/engines/alpha-evolve_1786457384213/operations/start-alpha-evolve-experiment-10973694069403812573",
+  "metadata": {
+    "@type": "type.googleapis.com/google.cloud.discoveryengine.v1alpha.StartExperimentMetadata"
+  },
+  "done": true,
+  "response": {
+    "@type": "type.googleapis.com/google.cloud.discoveryengine.v1alpha.AlphaEvolveExperiment",
+    "name": "projects/979295173421/locations/global/collections/default_collection/engines/alpha-evolve_1786457384213/sessions/1407005445721699152/alphaEvolveExperiments/13494746686778115124"
+  }
+}

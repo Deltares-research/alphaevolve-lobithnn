@@ -1,0 +1,49 @@
+{
+  "name": "lobithnn_torch",
+  "title": "Lobith 48-hour Rhine discharge forecasting (PyTorch, laptop GPU)",
+  "problem_description": "Improve a PyTorch model that forecasts hourly Rhine discharge at Lobith for the next 48 hours from 240 hours of 7 hydrometric inputs. Seed: PyTorch port of the LobithNN notebook model (LSTM(256)+Dropout(0.1)+Linear(48), MSE, Adam, piecewise LR). The four functions build_model, get_training_config, configure_optimizer and loss_fn are evolved. The frozen harness trains on 1997-2012 (stride 3), early-stops on validation MAE in m3/s (2013-2015) with best-weight restore and a wall-clock budget, and scores the mean MAE over 48 lead times on the selection period 2016-2018, with a bias guardrail penalty. The test period 2019-2021 is held out for the final report.",
+  "metric_name": "neg_guarded_mae",
+  "metric_direction": "maximize",
+  "eval_inputs": {
+    "phase": "evolution",
+    "lookback": 240,
+    "horizon": 48,
+    "n_features": 7,
+    "train_period": ["1997-01-01", "2012-12-31"],
+    "val_period": ["2013-01-01", "2015-12-31"],
+    "selection_period": ["2016-01-01", "2018-12-31"],
+    "test_period_held_out": ["2019-01-01", "2022-01-01"],
+    "train_stride": 3,
+    "hard_max_epochs": 100,
+    "max_patience": 15,
+    "time_budget_s": "from experiment/calibration.json",
+    "bias_tau": "from experiment/calibration.json",
+    "param": ["wesel_h", "dusseldorf_h", "koln_h", "andernach_h", "koblenz_h", "kaub_h", "lobith_q"],
+    "target": ["lobith_q"]
+  },
+  "language": "python",
+  "allowed_imports": ["torch", "math", "numpy"],
+  "forbidden_imports": ["os", "sys", "subprocess", "pathlib", "pandas", "harness", "utils", "socket", "requests"],
+  "initial_program_description": "PyTorch port of MODEL_lobithQ from the LobithNN notebook: nn.LSTM(7, 256) -> last hidden state -> Dropout(0.1) -> Linear(256, 48). Training config: batch 256, max 100 epochs, patience 15 (properly trained; the notebook used a fixed 30 epochs, which was undertrained), grad clip 1.0. Adam lr 1e-3 with LambdaLR 1.0/0.5/0.1 at epochs 0-9/10-19/20+. Loss: MSE on standardised values.",
+  "evolve_block_description": "A single EVOLVE block containing build_model, get_training_config, configure_optimizer, loss_fn and any helper modules. Architecture, regularisation, optimizer, LR schedule, batch size, epochs and loss may change. Names and signatures must stay. Output (B, 48) in standardised units.",
+  "evaluation_strategy": "COMPOSITE_MULTI_OBJECTIVE",
+  "timeout_seconds": 1800,
+  "rungs": null,
+  "python_version": ">=3.12,<3.13",
+  "dependencies": ["torch>=2.7 (cu128)", "numpy", "pandas<4", "scipy", "scikit-learn", "mlflow", "matplotlib", "pytest"],
+  "source_file": "reference/tf_original/LobithNN_model_train_test_pipeline.ipynb",
+  "source_code": null,
+  "source_files": [
+    {"path": "experiment/initial_program.py", "has_evolve_block": true, "role": "evolved model + training recipe"},
+    {"path": "experiment/harness.py", "has_evolve_block": false, "role": "frozen data, training loop, scoring, MLflow"},
+    {"path": "experiment/utils.py", "has_evolve_block": false, "role": "frozen copy of the original LobithNN src/utils.py"}
+  ],
+  "constraints": [
+    "Keep build_model, get_training_config, configure_optimizer and loss_fn names and signatures.",
+    "build_model returns a torch.nn.Module mapping (B, 240, 7) float32 -> (B, 48) standardised lobith_q.",
+    "Non-finite loss or predictions, a wrong output shape or GPU OOM (4 GB) is a failed evaluation (score null).",
+    "Candidates never see the selection (2016-2018) or test (2019-2021) periods; no file, network or environment access.",
+    "Early stopping on validation MAE with best-weight restore, max 100 epochs, patience <= 15 and the wall-clock budget are enforced by the harness.",
+    "Score = -(mean MAE over 48 leads + max(0, mean |bias| - tau)) on the selection period, in m3/s."
+  ]
+}

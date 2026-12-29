@@ -1,0 +1,7 @@
+{
+ "bias_tau": 17.44,
+ "time_budget_s": 1800,
+ "source": "results/calibration.md (2026-12-28): tau = seed mean|bias| 8.94 + 3 x sd 2.83 on selection 2016-2018; budget = 3 x time-to-best-epoch of the 100-epoch seed (36 x 8.5 s)",
+ "approved_by_user": "2026-12-28",
+ "note_budget": "raised 900 -> 1800 s after pilot exp-melodic-petrel (recurrent models were budget-starved); user decision 2026-12-28"
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "experiment_dir": "experiment",
+  "mappings": [
+    {"experiment_file": "initial_program.py", "symbol": "build_model", "symbol_type": "function", "is_evolve_block": true,
+     "original_file": "reference/tf_original/LobithNN_model_train_test_pipeline.ipynb", "original_lines": null,
+     "original_symbol": "MODEL_lobithQ", "integration_mode": "function_replacement",
+     "note": "Original is Keras; experiment is a PyTorch port. Integration means adopting the PyTorch model."},
+    {"experiment_file": "initial_program.py", "symbol": "configure_optimizer", "symbol_type": "function", "is_evolve_block": true,
+     "original_file": "reference/tf_original/LobithNN_model_train_test_pipeline.ipynb", "original_lines": null,
+     "original_symbol": "lr_schedule+callbacks+fit", "integration_mode": "evolve_block_replacement"},
+    {"experiment_file": "utils.py", "symbol": null, "symbol_type": "file", "is_evolve_block": false,
+     "original_file": "reference/tf_original/src/utils.py", "original_lines": null, "original_symbol": null,
+     "integration_mode": "skip"}
+  ],
+  "strip_evolve_markers": true
+}
