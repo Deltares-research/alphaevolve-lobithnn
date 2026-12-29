@@ -73,6 +73,65 @@ def per_lead_plot(groups, col, key, ylabel, title, path, zero_line=False, persis
   plt.close(fig)
 
 
+PER_LEAD_METRICS = [
+    # key, panel title, y label, zero line, number format
+    ("mae", "MAE", "MAE [m³/s]", False, "{:.2f}"),
+    ("bias", "Bias (sim − obs)", "bias [m³/s]", True, "{:+.2f}"),
+    ("nse", "NSE", "NSE [–]", False, "{:.4f}"),
+    ("kge", "KGE", "KGE [–]", False, "{:.4f}"),
+]
+TABLE_LEADS = [1, 6, 12, 24, 36, 48]
+
+
+def metrics_grid_plot(groups, col, path):
+  """2x2 small multiples: MAE, bias, NSE, KGE vs lead time (mean line, band = seed range)."""
+  lead = np.arange(1, 49)
+  fig, axes = plt.subplots(2, 2, figsize=(11, 7.5), sharex=True)
+  for ax, (key, title, ylabel, zero, _) in zip(axes.ravel(), PER_LEAD_METRICS):
+    if zero:
+      ax.axhline(0, color=REF, lw=1)
+    for name, rs in groups.items():
+      arr = np.array([r["per_lead"][key] for r in rs])
+      ax.plot(lead, arr.mean(0), color=col[name], lw=2, label=f"{name} (n={len(rs)})")
+      if len(rs) > 1:
+        ax.fill_between(lead, arr.min(0), arr.max(0), color=col[name], alpha=0.15, lw=0)
+    ax.set_title(title, loc="left", color=TEXT)
+    ax.set_ylabel(ylabel)
+    ax.set_xlim(1, 48)
+    ax.set_xticks([1, 6, 12, 24, 36, 48])
+  for ax in axes[1]:
+    ax.set_xlabel("lead time [h]")
+  handles, labels = axes[0, 0].get_legend_handles_labels()
+  fig.legend(handles, labels, loc="upper center", ncol=len(labels), fontsize=9,
+             bbox_to_anchor=(0.5, 0.955))
+  fig.suptitle("Verification metrics per lead time, test 2019–2021 (line = mean, band = range over seeds)",
+               x=0.01, ha="left", color=TEXT)
+  fig.tight_layout(rect=(0, 0, 1, 0.92))
+  fig.savefig(path, dpi=130)
+  plt.close(fig)
+
+
+def per_lead_tables(groups) -> str:
+  """Markdown tables: each metric at selected lead times (mean over seeds; MAE also ± sd)."""
+  out = []
+  idx = [h - 1 for h in TABLE_LEADS]
+  for key, title, ylabel, _, fmt in PER_LEAD_METRICS:
+    out += [f"**{title}** {ylabel[ylabel.find('['):]}", "",
+            "| program | " + " | ".join(f"{h} h" for h in TABLE_LEADS) + " |",
+            "|---|" + "---|" * len(TABLE_LEADS)]
+    for name, rs in groups.items():
+      arr = np.array([r["per_lead"][key] for r in rs])[:, idx]
+      cells = []
+      for j in range(len(idx)):
+        cell = fmt.format(arr[:, j].mean())
+        if key == "mae" and len(rs) > 1:
+          cell += f" ± {arr[:, j].std(ddof=1):.2f}"
+        cells.append(cell)
+      out.append(f"| {name} | " + " | ".join(cells) + " |")
+    out.append("")
+  return "\n".join(out)
+
+
 def regime_plot(groups, col, path):
   regimes = ["low", "mid", "high"]
   fig, axes = plt.subplots(1, 3, figsize=(10, 3.6), sharey=True)
@@ -131,6 +190,12 @@ def main():
                 fig_dir / "test_mae_per_lead.png", persistence=False)
   per_lead_plot(groups, col, "bias", "bias [m³/s]  (sim − obs)", "Bias per lead time, test 2019–2021",
                 fig_dir / "test_bias_per_lead.png", zero_line=True, persistence=False)
+  per_lead_plot(groups, col, "nse", "NSE [–]", "NSE per lead time, test 2019–2021",
+                fig_dir / "test_nse_per_lead.png", persistence=False)
+  per_lead_plot(groups, col, "kge", "KGE [–]", "KGE per lead time, test 2019–2021",
+                fig_dir / "test_kge_per_lead.png", persistence=False)
+  metrics_grid_plot(groups, col, fig_dir / "test_metrics_per_lead.png")
+  (REPO / "results" / "per_lead_table.md").write_text(per_lead_tables(groups), encoding="utf-8")
   regime_plot(groups, col, fig_dir / "test_bias_by_regime.png")
   curves_plot(groups, col, fig_dir / "final_learning_curves.png")
 
