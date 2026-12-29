@@ -1,0 +1,32 @@
+{
+  "name": "projects/979295173421/locations/global/collections/default_collection/engines/alpha-evolve_1786457384213/sessions/1407005445721699152/alphaEvolveExperiments/13494746686778115124",
+  "createTime": "2026-12-28T14:34:01.440797Z",
+  "config": {
+    "title": "LobithNN 48h Rhine discharge (PyTorch, GPU) - 50 programs",
+    "problemDescription": "# Lobith 48-hour Rhine discharge forecasting (PyTorch)\n\n## Task\n\nImprove a PyTorch deep-learning model that forecasts **hourly Rhine discharge\nat Lobith** (the Netherlands, where the Rhine enters the country) for the\nnext **48 hours**, from the previous **240 hours** of observations at seven\nstations:\n\n| index | feature | meaning |\n|---|---|---|\n| 0 | `wesel_h` | water level at Wesel (closest upstream, about 1 day of travel time or less) |\n| 1 | `dusseldorf_h` | water level at D\u00fcsseldorf |\n| 2 | `koln_h` | water level at K\u00f6ln |\n| 3 | `andernach_h` | water level at Andernach |\n| 4 | `koblenz_h` | water level at Koblenz (Moselle confluence) |\n| 5 | `kaub_h` | water level at Kaub (furthest upstream) |\n| 6 | `lobith_q` | discharge at Lobith (the target itself, observed) |\n\nThe input tensor `x` has shape `(batch, 240, 7)`, float32. It is standardised\nwith a StandardScaler fitted on the training period. The last time step is the\nmost recent hour. The model must return the **standardised** `lobith_q` for\nhours t+1 \u2026 t+48, shape `(batch, 48)`. The harness converts predictions back\nto m\u00b3/s.\n\n## What you may change (EVOLVE block in `initial_program.py`)\n\n- `build_model(lookback, horizon, n_features) -> torch.nn.Module`: the\n  architecture.\n- `get_training_config() -> dict`: `batch_size` (8\u20134096), `max_epochs`\n  (capped at 100), `patience` (capped at 15), `grad_clip`, `scheduler_step`\n  (`\"epoch\"` or `\"batch\"`), and any keys your own functions use.\n- `configure_optimizer(model, cfg) -> (optimizer, scheduler | None)`: any\n  `torch.optim` optimizer and LR scheduler. `ReduceLROnPlateau` is stepped on\n  validation MAE.\n- `loss_fn(pred, target) -> scalar tensor`: the training loss on standardised\n  values.\n\nKeep these four names and signatures. Helper classes and functions inside the\nblock are fine. Only `torch` (and `math`/`numpy`) may be imported.\n\n## What is frozen (`harness.py`, `utils.py`)\n\n- **Data and splits.** Train is 1997\u20132012 (sampled every 3rd hour during\n  evolution). Validation is 2013\u20132015 and is used only for early stopping. The\n  **selection period 2016\u20132018** is used for scoring; your code never sees\n  it. The 2019\u20132021 test period is held out for the final report.\n- **Training loop.**\n  - Every epoch is followed by an eval-mode pass that computes validation MAE\n    in m\u00b3/s.\n  - **Early stopping on validation MAE, with the best weights restored.**\n  - Hard caps of 100 epochs and patience 15.\n  - A **wall-clock training budget** per candidate (30 minutes of training on a 4 GB\n    laptop GPU, an NVIDIA RTX A1000). Training stops when the budget runs out,\n    so slow models get fewer epochs.\n- Non-finite loss or predictions, a wrong output shape, or running out of\n  memory (4 GB) make the evaluation fail.\n\n## Score (maximised)\n\n```\nscore = -( mean_MAE + max(0, mean_abs_bias - tau) )\n```\n\n- `mean_MAE`: the MAE in m\u00b3/s on the selection period at each of the 48 lead\n  times, averaged with equal weight.\n- `mean_abs_bias`: the mean over the 48 lead times of |mean(sim \u2212 obs)|.\n- `tau`: a guardrail calibrated from the seed model's bias plus 3 standard\n  deviations of seed noise. Models whose bias is normal pay no penalty. Models\n  that buy MAE with systematic bias are penalised one-for-one.\n\nSecondary scores (reported, not used for selection): `neg_mean_mae_selection`,\n`neg_mean_abs_bias_selection`, and `neg_mae_short` / `neg_mae_mid` /\n`neg_mae_long` (lead times 1\u20136, 7\u201324 and 25\u201348 h).\n\n## Feedback you receive per candidate\n\n- MAE, bias and persistence MAE per lead time.\n- NSE/KGE, and bias and MAE per flow regime (low / mid / high terciles).\n- The full train and validation curves, for both the candidate's loss and MAE\n  in m\u00b3/s.\n- Training information: parameters, epochs, best epoch, stop reason, seconds\n  per epoch.\n- Overfitting diagnostics:\n  - `overfit_flag`: validation rose for 5 or more epochs after its minimum\n    while training kept improving.\n  - `undertrained_flag`: still improving when stopped by the epoch cap or the\n    time budget.\n\nUse these signals. Overfitting calls for regularisation or a smaller model.\nBeing undertrained calls for faster convergence or a cheaper model.\n\n## Domain hints\n\n- Discharge is highly autocorrelated. At short leads, *persistence* (the last\n  observed value) is a strong baseline that the model should beat.\n- Upstream water levels carry the flood wave toward Lobith with travel times\n  from hours to about 2 days, so they matter most for long leads.\n- Peaks (floods) are rare but carry most of the squared error. MSE and MAE\n  losses weight them very differently.\n\n## Constraints\n\n- Do not read files, the network, or environment variables. Do not use data\n  other than the tensors passed in. Do not modify the harness, the metrics or\n  global state of other modules.\n- Predictions must be a deterministic function of the input window. No\n  information from the future or from the evaluation periods may be used.\n- Keep the model within 4 GB of GPU memory at the chosen batch size.\n",
+    "programLanguage": "python",
+    "runSettings": {
+      "maxPrograms": 50,
+      "concurrency": 5,
+      "maxDuration": "86400s"
+    },
+    "generationSettings": {
+      "models": [
+        {
+          "name": "gemini-4-argon",
+          "weight": 1,
+          "nickname": "audacious-rottweiler"
+        }
+      ]
+    }
+  },
+  "stats": {
+    "candidatesCount": 54,
+    "evaluatedCandidatesCount": 54,
+    "inputTokenCount": "331410",
+    "outputTokenCount": "174590"
+  },
+  "state": "COMPLETED",
+  "initialAlphaEvolveProgram": "projects/979295173421/locations/global/collections/default_collection/engines/alpha-evolve_1786457384213/sessions/1407005445721699152/alphaEvolveExperiments/13494746686778115124/alphaEvolvePrograms/15917902558955985682",
+  "nickname": "exp-vagabond-jaguar"
+}
